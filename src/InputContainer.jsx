@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import InputItem from "./InputItem";
+import ResultItem from "./ResultItem";
 import { analyzeImages } from "./api";
-import { useContext } from "react";
 import { LocaleContext } from "./context/LocaleContext";
 
 const SIDES = [
@@ -12,12 +12,17 @@ const SIDES = [
   { labelId: "Tampak Depan", labelEn: "Front Side", field: "depan" },
 ];
 
+const GRID = "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4";
+
 export default function InputContainer() {
   const [images, setImages] = useState(Array(SIDES.length).fill(null));
   const [isLoading, setIsLoading] = useState(false);
-  const [result, setResult] = useState(null);
+  const [results, setResults] = useState(null); // null | array 5 slot
   const [error, setError] = useState("");
   const locale = useContext(LocaleContext);
+  const isId = locale === "id";
+
+  const sideLabel = (side) => (isId ? side.labelId : side.labelEn);
 
   const handleFileChange = (index, file) => {
     setImages((prev) => {
@@ -36,7 +41,7 @@ export default function InputContainer() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
-    setResult(null);
+    setResults(null);
 
     const formData = new FormData();
     images.forEach((item, index) => {
@@ -44,19 +49,37 @@ export default function InputContainer() {
     });
 
     if (![...formData.keys()].length) {
-      setError("Pilih minimal 1 gambar sebelum mengirim!");
+      setError(
+        isId
+          ? "Pilih minimal 1 gambar sebelum mengirim!"
+          : "Select at least 1 image before submitting!",
+      );
       return;
     }
 
     setIsLoading(true);
     try {
       const data = await analyzeImages(formData);
-      setResult(data);
+      // urutan array mengikuti SIDES; sisi yang tidak diupload jadi null
+      const mapped = SIDES.map((side) => data.results?.[side.field] ?? null);
+
+      if (!mapped.some((r) => r?.image)) {
+        setError(
+          isId
+            ? "Gambar gagal diproses. Silakan coba lagi."
+            : "Failed to process the images. Please try again.",
+        );
+        return;
+      }
+
+      setResults(mapped);
     } catch (err) {
       setError(
         err.response?.data?.message ||
           err.message ||
-          "Terjadi kesalahan saat mengirim gambar.",
+          (isId
+            ? "Terjadi kesalahan saat mengirim gambar."
+            : "An error occurred while sending the images."),
       );
     } finally {
       setIsLoading(false);
@@ -64,51 +87,68 @@ export default function InputContainer() {
   };
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="p-6 max-w-4xl mx-auto rounded-xl shadow-sm border border-gray-200"
-    >
-      <h2 className="text-sm font-extralight italic mb-6 text-gray-400">
-        {locale === "id"
-          ? "*Note: Setiap kolom bersifat opsional. Namun, untuk mendapatkan hasil yang lebih baik, kami menyarankan Anda untuk mengisi seluruh kolom yang tersedia."
-          : "*Note: Each field is optional. However, for better results, we recommend that you fill in all the available fields."}
-      </h2>
+    <div className="max-w-4xl mx-auto">
+      <form
+        onSubmit={handleSubmit}
+        className="p-6 rounded-xl shadow-sm border border-gray-200"
+      >
+        <h2 className="text-sm font-extralight italic mb-6 text-gray-400">
+          {isId
+            ? "*Note: Setiap kolom bersifat opsional. Namun, untuk mendapatkan hasil yang lebih baik, kami menyarankan Anda untuk mengisi seluruh kolom yang tersedia."
+            : "*Note: Each field is optional. However, for better results, we recommend that you fill in all the available fields."}
+        </h2>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-        {images.map((image, index) => (
-          <InputItem
-            key={SIDES[index].field}
-            index={index}
-            name={locale === "id" ? SIDES[index].labelId : SIDES[index].labelEn}
-            image={image}
-            onFileChange={handleFileChange}
+        <div className={GRID}>
+          {images.map((image, index) => (
+            <InputItem
+              key={SIDES[index].field}
+              index={index}
+              name={sideLabel(SIDES[index])}
+              image={image}
+              onFileChange={handleFileChange}
+              disabled={isLoading}
+            />
+          ))}
+        </div>
+
+        {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+
+        <div className="mt-8 flex justify-end">
+          <button
+            type="submit"
             disabled={isLoading}
-          />
-        ))}
-      </div>
+            className="!bg-[#E22867] text-white font-bold py-2.5 px-6 rounded-lg transition-colors duration-200 shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {isLoading
+              ? "Loading ..."
+              : isId
+                ? "Analisis Gambar"
+                : "Analyze Pictures"}
+          </button>
+        </div>
+      </form>
 
-      {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+      {results && (
+        <section className="mt-8 p-6 rounded-xl shadow-sm border border-gray-200">
+          <h2 className="text-sm font-medium mb-6 text-gray-400">
+            {isId ? "Hasil Segmentasi" : "Segmentation Results"}
+          </h2>
 
-      <div className="mt-8 flex justify-end">
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="!bg-[#E22867] text-white font-bold py-2.5 px-6 rounded-lg transition-colors duration-200 shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          {isLoading
-            ? "Loading ..."
-            : locale === "id"
-              ? "Analisis Gambar"
-              : "Analyze Pictures"}
-        </button>
-      </div>
-
-      {/* Sementara tampilkan response mentah, nanti disesuaikan dgn format dari model */}
-      {result && (
-        <pre className="mt-6 p-4 bg-gray-50 rounded-lg text-xs overflow-auto">
-          {JSON.stringify(result, null, 2)}
-        </pre>
+          <div className="flex flex-col items-center gap-6">
+            {results.map(
+              (result, index) =>
+                result?.image && (
+                  <div key={SIDES[index].field} className="w-full max-w-md">
+                    <ResultItem
+                      name={sideLabel(SIDES[index])}
+                      image={result.image}
+                    />
+                  </div>
+                ),
+            )}
+          </div>
+        </section>
       )}
-    </form>
+    </div>
   );
 }
