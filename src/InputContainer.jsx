@@ -11,7 +11,16 @@ const SIDES = [
   { labelId: "Tampak Bawah", labelEn: "Downside", field: "bawah" },
   { labelId: "Tampak Depan", labelEn: "Front Side", field: "depan" },
 ];
-
+const QUALITY_MESSAGES = {
+  terlalu_gelap: {
+    id: "Foto terlalu gelap. Coba pindah ke tempat yang lebih terang atau nyalakan lampu, lalu foto ulang.",
+    en: "The photo is too dark. Move to a brighter place or turn on a light, then retake it.",
+  },
+  kurang_tajam: {
+    id: "Foto terlihat buram atau bergerak. Tahan ponsel dengan stabil, tunggu fokus, lalu foto ulang.",
+    en: "The photo looks blurry or shaky. Hold your phone steady, wait for it to focus, then retake it.",
+  },
+};
 const GRID = "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4";
 
 export default function InputContainer() {
@@ -21,7 +30,7 @@ export default function InputContainer() {
   const [error, setError] = useState("");
   const locale = useContext(LocaleContext);
   const isId = locale === "id";
-
+  const lang = isId ? "id" : "en";
   const sideLabel = (side) => (isId ? side.labelId : side.labelEn);
 
   const handleFileChange = (index, file) => {
@@ -60,10 +69,12 @@ export default function InputContainer() {
     setIsLoading(true);
     try {
       const data = await analyzeImages(formData);
-      // urutan array mengikuti SIDES; sisi yang tidak diupload jadi null
       const mapped = SIDES.map((side) => data.results?.[side.field] ?? null);
 
-      if (!mapped.some((r) => r?.image)) {
+      const hasFeedback = mapped.some(
+        (r) => r?.image || r?.quality?.status === "ditolak",
+      );
+      if (!hasFeedback) {
         setError(
           isId
             ? "Gambar gagal diproses. Silakan coba lagi."
@@ -85,7 +96,26 @@ export default function InputContainer() {
       setIsLoading(false);
     }
   };
+  const issueText = (result) => {
+    if (result.quality?.status === "ditolak") {
+      const text = (result.quality.alasan ?? [])
+        .map((code) => QUALITY_MESSAGES[code]?.[lang])
+        .filter(Boolean)
+        .join(" ");
+      return text || result.quality.pesan;
+    }
+    return result.error;
+  };
 
+  const issues = results
+    ? SIDES.map((side, i) => ({ side, result: results[i] })).filter(
+        ({ result }) => result?.quality?.status === "ditolak" || result?.error,
+      )
+    : [];
+  const hasImages = results?.some((r) => r?.image);
+  const hasIndicative = results?.some(
+    (r) => r?.image && r.quality?.status === "belum_divalidasi",
+  );
   return (
     <div className="max-w-4xl mx-auto">
       <form
@@ -130,23 +160,56 @@ export default function InputContainer() {
 
       {results && (
         <section className="mt-8 p-6 rounded-xl shadow-sm border border-gray-200">
-          <h2 className="text-sm font-medium mb-6 text-gray-400">
-            {isId ? "Hasil Segmentasi" : "Segmentation Results"}
-          </h2>
+          {issues.length > 0 && (
+            <div
+              role="alert"
+              className="mb-6 p-4 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-800"
+            >
+              <p className="font-semibold mb-2">
+                {isId
+                  ? "Beberapa foto tidak dapat dianalisis:"
+                  : "Some photos could not be analyzed:"}
+              </p>
+              <ul className="list-disc pl-5 space-y-1">
+                {issues.map(({ side, result }) => (
+                  <li key={side.field}>
+                    <span className="font-medium">{sideLabel(side)}:</span>{" "}
+                    {issueText(result)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
-          <div className="flex flex-col items-center gap-6">
-            {results.map(
-              (result, index) =>
-                result?.image && (
-                  <div key={SIDES[index].field} className="w-full max-w-md">
-                    <ResultItem
-                      name={sideLabel(SIDES[index])}
-                      image={result.image}
-                    />
-                  </div>
-                ),
-            )}
-          </div>
+          {hasImages && (
+            <>
+              <h2 className="text-sm font-medium mb-6 text-gray-400">
+                {isId ? "Hasil Segmentasi" : "Segmentation Results"}
+              </h2>
+
+              {hasIndicative && (
+                <p className="mb-6 text-xs italic text-gray-400">
+                  {isId
+                    ? "*Sudut foto selain tampak atas dan bawah belum divalidasi kualitasnya; hasilnya bersifat indikatif."
+                    : "*Photo angles other than the upper and lower views have not been quality-validated; results are indicative only."}
+                </p>
+              )}
+
+              <div className="flex flex-col items-center gap-6">
+                {results.map(
+                  (result, index) =>
+                    result?.image && (
+                      <div key={SIDES[index].field} className="w-full max-w-md">
+                        <ResultItem
+                          name={sideLabel(SIDES[index])}
+                          image={result.image}
+                        />
+                      </div>
+                    ),
+                )}
+              </div>
+            </>
+          )}
         </section>
       )}
     </div>
