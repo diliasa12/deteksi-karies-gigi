@@ -184,7 +184,7 @@ export default function InputContainer() {
           {hasImages && (
             <>
               <h2 className="text-sm font-medium mb-6 text-gray-400">
-                {isId ? "Hasil Segmentasi" : "Segmentation Results"}
+                {isId ? "Hasil Deteksi" : "Detection Results"}
               </h2>
 
               {hasIndicative && (
